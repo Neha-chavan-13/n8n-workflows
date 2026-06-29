@@ -1,0 +1,786 @@
+{
+  "name": "Conflict of Interest Detection Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1LAMIxwJBpLlEQ_Dg-Li49p2K7R9IuSpyYJmWxcO73sw",
+          "mode": "list",
+          "cachedResultName": "Conflict_Of_Interest_Audit",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1LAMIxwJBpLlEQ_Dg-Li49p2K7R9IuSpyYJmWxcO73sw/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Employees",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1LAMIxwJBpLlEQ_Dg-Li49p2K7R9IuSpyYJmWxcO73sw/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -16,
+        -160
+      ],
+      "id": "7c17104a-a308-4c58-983e-f8da752e7c67",
+      "name": "Fetch Employee Data",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "x91xlKRJP9xKA9IM",
+          "name": "Google Sheets account 9"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -272,
+        -48
+      ],
+      "id": "91468d7f-a4e7-417f-b4e0-434139d603e8",
+      "name": "Start Weekly Conflict Check"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        256,
+        -64
+      ],
+      "id": "05bdfb02-56eb-4346-b6c8-d197f4c7666b",
+      "name": "Combine Employee and Supplier Inputs"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Read directly from the source nodes so the logic stays dynamic\nconst employees = $items(\"Fetch Employee Data\").map(item => item.json);\nconst suppliers = $items(\"Fetch Supplier Data\").map(item => item.json);\n\nconst results = [];\nconst seenPairs = new Set();\n\n// ---------- Helpers ----------\nfunction normalizeText(value) {\n  return String(value ?? '')\n    .toLowerCase()\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\nfunction normalizePhone(value) {\n  return String(value ?? '').replace(/\\D/g, '');\n}\n\nfunction normalizeEmail(value) {\n  return String(value ?? '').toLowerCase().trim();\n}\n\nfunction getLastName(fullName) {\n  const parts = normalizeText(fullName).split(' ').filter(Boolean);\n  return parts.length ? parts[parts.length - 1] : '';\n}\n\nfunction safeNumber(value) {\n  const n = Number(value ?? 0);\n  return Number.isFinite(n) ? n : 0;\n}\n\nfunction getCity(address) {\n  const text = normalizeText(address);\n  if (!text) return '';\n  return text.split(',')[0].trim();\n}\n\n// ---------- Matching ----------\nfor (const emp of employees) {\n  const empId = String(emp.EmployeeID ?? '').trim();\n  const empName = normalizeText(emp.EmployeeName);\n  const empEmail = normalizeEmail(emp.EmployeeEmail);\n  const empPhone = normalizePhone(emp.EmployeePhone);\n  const empAddress = normalizeText(emp.EmployeeAddress);\n  const empCity = getCity(emp.EmployeeAddress);\n  const empLastName = getLastName(emp.EmployeeName);\n\n  for (const sup of suppliers) {\n    const supId = String(sup.SupplierID ?? '').trim();\n    const pairKey = `${empId}__${supId}`;\n    if (seenPairs.has(pairKey)) continue;\n    seenPairs.add(pairKey);\n\n    let score = 0;\n    const reasons = [];\n    const matchDetails = [];\n\n    const ownerName = normalizeText(sup.OwnerName);\n    const supEmail = normalizeEmail(sup.SupplierEmail);\n    const supPhone = normalizePhone(sup.SupplierPhone);\n    const supAddress = normalizeText(sup.SupplierAddress);\n    const supCity = getCity(sup.SupplierAddress);\n    const supLastName = getLastName(sup.OwnerName);\n\n    const txCount = safeNumber(sup.TransactionCount);\n    const totalSpend = safeNumber(sup.TotalSpend);\n\n    // 1. Strong direct signals\n    if (empName && ownerName && empName === ownerName) {\n      score += 50;\n      reasons.push('Employee full name matches supplier owner name');\n      matchDetails.push('full_name_exact');\n    }\n\n    if (empEmail && supEmail && empEmail === supEmail) {\n      score += 40;\n      reasons.push('Employee email matches supplier email');\n      matchDetails.push('email_exact');\n    }\n\n    if (empPhone && supPhone && empPhone === supPhone) {\n      score += 30;\n      reasons.push('Employee phone matches supplier phone');\n      matchDetails.push('phone_exact');\n    }\n\n    if (empAddress && supAddress && empAddress === supAddress) {\n      score += 25;\n      reasons.push('Employee address matches supplier address');\n      matchDetails.push('address_exact');\n    }\n\n    // 2. Medium / indirect signals\n    if (empLastName && supLastName && empLastName === supLastName && empName !== ownerName) {\n      score += 15;\n      reasons.push('Employee last name matches supplier owner last name');\n      matchDetails.push('last_name_match');\n    }\n\n    if (empCity && supCity && empCity === supCity && empAddress !== supAddress) {\n      score += 10;\n      reasons.push('Employee city matches supplier city');\n      matchDetails.push('city_match');\n    }\n\n    // 3. Transaction risk signals\n    if (txCount > 10 && totalSpend > 50000) {\n      score += 15;\n      reasons.push('Supplier has unusually high transaction activity');\n      matchDetails.push('high_transaction_activity');\n    } else if (txCount >= 5 && totalSpend >= 20000) {\n      score += 5;\n      reasons.push('Supplier has moderate transaction activity');\n      matchDetails.push('moderate_transaction_activity');\n    }\n\n    // 4. Decide risk level\n    let riskLevel = 'Low';\n    if (score >= 70) {\n      riskLevel = 'High';\n    } else if (score >= 40) {\n      riskLevel = 'Medium';\n    } else if (score >= 30) {\n      riskLevel = 'Low Review';\n    }\n\n    // 5. Output only cases worth reviewing\n    // Keep 30+ so medium and near-medium cases are visible for analysis\n    if (score >= 30) {\n      results.push({\n        json: {\n          Date: new Date().toISOString().split('T')[0],\n          EmployeeID: emp.EmployeeID ?? '',\n          EmployeeName: emp.EmployeeName ?? '',\n          EmployeeEmail: emp.EmployeeEmail ?? '',\n          EmployeePhone: emp.EmployeePhone ?? '',\n          EmployeeAddress: emp.EmployeeAddress ?? '',\n          Department: emp.Department ?? '',\n          SupplierID: sup.SupplierID ?? '',\n          SupplierName: sup.SupplierName ?? '',\n          OwnerName: sup.OwnerName ?? '',\n          SupplierEmail: sup.SupplierEmail ?? '',\n          SupplierPhone: sup.SupplierPhone ?? '',\n          SupplierAddress: sup.SupplierAddress ?? '',\n          TransactionCount: txCount,\n          TotalSpend: totalSpend,\n          RiskScore: score,\n          RiskLevel: riskLevel,\n          Reasons: reasons.join('; '),\n          MatchDetails: matchDetails.join(', '),\n          Status: 'Open'\n        }\n      });\n    }\n  }\n}\n\n// Optional: sort highest risk first\nresults.sort((a, b) => b.json.RiskScore - a.json.RiskScore);\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        -64
+      ],
+      "id": "5b3cb5b0-1353-40b7-ad80-fae0c2a7345b",
+      "name": "Find Potential Conflict Matches"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a procurement compliance assistant.\n\nReview this potential conflict-of-interest case and write a short neutral explanation.\n\nEmployee: {{$json.EmployeeName}}\nSupplier: {{$json.SupplierName}}\nRisk Score: {{$json.RiskScore}}\nRisk Level: {{$json.RiskLevel}}\nReasons: {{$json.Reasons}}\n\nWrite in 3 short parts:\n1. Summary\n2. Why review is needed\n3. Recommended next step\n\nRules:\n- Do not accuse anyone of misconduct\n- Keep the tone neutral and professional\n- Keep the response concise",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        736,
+        -64
+      ],
+      "id": "b946b9be-be11-437f-9c22-c977f5e4f405",
+      "name": "Create AI Risk Explanation"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-safeguard-20b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        704,
+        128
+      ],
+      "id": "e89f3fd4-c206-4dde-8ccd-e0687fe51700",
+      "name": "AI Model",
+      "credentials": {
+        "groqApi": {
+          "id": "yW0n4l0FjwBVJcJ8",
+          "name": "PT - Gaurav Patil Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "41aa4f06-324c-4ef3-93cd-d30c2997944c",
+              "name": "Date",
+              "value": "={{ $('Find Potential Conflict Matches').item.json.Date }}",
+              "type": "string"
+            },
+            {
+              "id": "42077f88-2e28-4515-aa2f-ad5064cd6a30",
+              "name": "EmployeeID",
+              "value": "={{ $('Find Potential Conflict Matches').item.json.EmployeeID }}",
+              "type": "string"
+            },
+            {
+              "id": "0aba29cf-838f-4147-9a79-52ebf67dccef",
+              "name": "EmployeeName",
+              "value": "={{ $('Find Potential Conflict Matches').item.json.EmployeeName }}",
+              "type": "string"
+            },
+            {
+              "id": "087e1e57-ab01-4dcd-8ab2-45cef726e304",
+              "name": "SupplierID",
+              "value": "={{ $('Find Potential Conflict Matches').item.json.SupplierID }}",
+              "type": "string"
+            },
+            {
+              "id": "aedc5c53-16c0-4fad-8516-fe0f317379e5",
+              "name": "SupplierName",
+              "value": "={{ $('Find Potential Conflict Matches').item.json.SupplierName }}",
+              "type": "string"
+            },
+            {
+              "id": "55669acc-9519-4b77-8408-73a5dba39a20",
+              "name": "RiskScore",
+              "value": "={{ $('Find Potential Conflict Matches').item.json.RiskScore }}",
+              "type": "number"
+            },
+            {
+              "id": "034dd8fc-a457-43a8-a231-fc7aef469c68",
+              "name": "RiskLevel",
+              "value": "={{ $('Find Potential Conflict Matches').item.json.RiskLevel }}",
+              "type": "string"
+            },
+            {
+              "id": "dd3f8718-7340-439d-9acc-8acd0188749e",
+              "name": "Reasons",
+              "value": "={{ $('Find Potential Conflict Matches').item.json.Reasons }}",
+              "type": "string"
+            },
+            {
+              "id": "124fcac1-0435-4643-9bbb-c8f24ab840b3",
+              "name": "output",
+              "value": "={{ $json.output }}",
+              "type": "string"
+            },
+            {
+              "id": "50558959-263b-48f7-bcaf-799b4b16cd59",
+              "name": "Status",
+              "value": "={{ $('Find Potential Conflict Matches').item.json.Status }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1056,
+        -64
+      ],
+      "id": "da81f6da-fc37-4e1b-a110-644d08a6a801",
+      "name": "Prepare Final Case Data"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "a0e0ccbe-d93d-4b98-b5ff-19f5e3baa711",
+              "leftValue": "={{$json.RiskScore}}",
+              "rightValue": 70,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1280,
+        -64
+      ],
+      "id": "98326e5e-6e0a-4aaf-9319-68acfc7d5245",
+      "name": "Is This a High-Risk Conflict?"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0AURLWLS5Q",
+          "mode": "list",
+          "cachedResultName": "conflict-of-interest"
+        },
+        "text": "= Conflict of Interest Alert  \nEmployee: {{$json.EmployeeName}} \nSupplier: {{$json.SupplierName}} \nRisk Score: {{$json.RiskScore}} ({{$json.RiskLevel}})  \nReasons: {{$json.Reasons}}  \nAI Summary: {{$json.output}}  \nStatus: {{$json.Status}}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.4,
+      "position": [
+        1552,
+        -192
+      ],
+      "id": "8cd41de4-1109-4f57-981b-1f3b9ace07e7",
+      "name": "Send Compliance Alert",
+      "webhookId": "6b3e519c-e064-43ee-ae07-0a51081a41b9",
+      "credentials": {
+        "slackApi": {
+          "id": "PtAqTRINXfUn6wSD",
+          "name": "heet-p-slack"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1LAMIxwJBpLlEQ_Dg-Li49p2K7R9IuSpyYJmWxcO73sw",
+          "mode": "list",
+          "cachedResultName": "Conflict_Of_Interest_Audit",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1LAMIxwJBpLlEQ_Dg-Li49p2K7R9IuSpyYJmWxcO73sw/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 21983293,
+          "mode": "list",
+          "cachedResultName": "ConflictCases",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1LAMIxwJBpLlEQ_Dg-Li49p2K7R9IuSpyYJmWxcO73sw/edit#gid=21983293"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $('Is This a High-Risk Conflict?').item.json.Date }}",
+            "EmployeeID": "={{ $('Is This a High-Risk Conflict?').item.json.EmployeeID }}",
+            "EmployeeName": "={{ $('Is This a High-Risk Conflict?').item.json.EmployeeName }}",
+            "SupplierID": "={{ $('Is This a High-Risk Conflict?').item.json.SupplierID }}",
+            "SupplierName": "={{ $('Is This a High-Risk Conflict?').item.json.SupplierName }}",
+            "RiskScore": "={{ $('Is This a High-Risk Conflict?').item.json.RiskScore }}",
+            "RiskLevel": "={{ $('Is This a High-Risk Conflict?').item.json.RiskLevel }}",
+            "Reasons": "={{ $('Is This a High-Risk Conflict?').item.json.Reasons }}",
+            "AISummary": "={{ $('Is This a High-Risk Conflict?').item.json.output }}",
+            "Status": "={{ $('Is This a High-Risk Conflict?').item.json.Status }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "EmployeeID",
+              "displayName": "EmployeeID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "EmployeeName",
+              "displayName": "EmployeeName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "SupplierID",
+              "displayName": "SupplierID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "SupplierName",
+              "displayName": "SupplierName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RiskScore",
+              "displayName": "RiskScore",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RiskLevel",
+              "displayName": "RiskLevel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Reasons",
+              "displayName": "Reasons",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "AISummary",
+              "displayName": "AISummary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1760,
+        -192
+      ],
+      "id": "77d9f5b8-e98d-45bc-bcb9-6aa27bb8054e",
+      "name": "Save High-Risk Case",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "x91xlKRJP9xKA9IM",
+          "name": "Google Sheets account 9"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1LAMIxwJBpLlEQ_Dg-Li49p2K7R9IuSpyYJmWxcO73sw",
+          "mode": "list",
+          "cachedResultName": "Conflict_Of_Interest_Audit",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1LAMIxwJBpLlEQ_Dg-Li49p2K7R9IuSpyYJmWxcO73sw/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 21983293,
+          "mode": "list",
+          "cachedResultName": "ConflictCases",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1LAMIxwJBpLlEQ_Dg-Li49p2K7R9IuSpyYJmWxcO73sw/edit#gid=21983293"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $json.Date }}",
+            "EmployeeID": "={{ $json.EmployeeID }}",
+            "EmployeeName": "={{ $json.EmployeeName }}",
+            "SupplierID": "={{ $json.SupplierID }}",
+            "SupplierName": "={{ $json.SupplierName }}",
+            "RiskScore": "={{ $json.RiskScore }}",
+            "RiskLevel": "={{ $json.RiskLevel }}",
+            "Reasons": "={{ $json.Reasons }}",
+            "AISummary": "={{ $json.output }}",
+            "Status": "={{ $json.Status }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "EmployeeID",
+              "displayName": "EmployeeID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "EmployeeName",
+              "displayName": "EmployeeName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "SupplierID",
+              "displayName": "SupplierID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "SupplierName",
+              "displayName": "SupplierName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RiskScore",
+              "displayName": "RiskScore",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RiskLevel",
+              "displayName": "RiskLevel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Reasons",
+              "displayName": "Reasons",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "AISummary",
+              "displayName": "AISummary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1536,
+        64
+      ],
+      "id": "a0be58e0-adac-47e9-9e77-953f2aaf33a0",
+      "name": "Save Medium-Risk Case",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "x91xlKRJP9xKA9IM",
+          "name": "Google Sheets account 9"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1LAMIxwJBpLlEQ_Dg-Li49p2K7R9IuSpyYJmWxcO73sw",
+          "mode": "list",
+          "cachedResultName": "Conflict_Of_Interest_Audit",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1LAMIxwJBpLlEQ_Dg-Li49p2K7R9IuSpyYJmWxcO73sw/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1387973454,
+          "mode": "list",
+          "cachedResultName": "Suppliers",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1LAMIxwJBpLlEQ_Dg-Li49p2K7R9IuSpyYJmWxcO73sw/edit#gid=1387973454"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -32,
+        64
+      ],
+      "id": "ac9e7ae1-0099-44a7-be31-8c413966051d",
+      "name": "Fetch Supplier Data",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "x91xlKRJP9xKA9IM",
+          "name": "Google Sheets account 9"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "# Conflict of Interest Detection Workflow  \n\n## How it works:  \n\nThis workflow automatically identifies potential conflicts of interest by comparing employee records with supplier ownership details and transaction activity. It evaluates direct matches such as names, emails, and phone numbers, along with indirect signals like shared addresses, last names, and unusual transaction patterns to detect hidden relationships. A scoring-based logic determines the risk level of each case. AI then generates a clear and professional explanation to support compliance review. High-risk conflicts trigger Slack alerts for immediate attention, while all detected cases are logged in Google Sheets for tracking and audit purposes. This helps organizations proactively detect risks, ensure transparency, and strengthen procurement governance.  \n\n## Setup Steps:  \n\n1. Scheduled Trigger  \nRun workflow weekly.  \n\n2. Data Collection  \nFetch employee and supplier data from Google Sheets.  \n\n3. Relationship Analysis  \nCompare records and calculate conflict risk score.  \n\n4. AI Insights  \nGenerate explanation and compliance summary.  \n\n5. Decision Logic  \nIdentify high-risk conflicts using IF node.  \n\n6. Action & Storage  \nSend Slack alerts and store all cases in Google Sheets.  ",
+        "height": 816,
+        "width": 384
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -752,
+        -400
+      ],
+      "typeVersion": 1,
+      "id": "89042394-52f5-456f-8a2a-82f3088305f6",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## Employee & Supplier Data Preparation\n\nTrigger the workflow on schedule, fetch employee and supplier records from Google Sheets, and combine them to create a unified dataset for conflict detection analysis.",
+        "height": 656,
+        "width": 736,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -320,
+        -384
+      ],
+      "typeVersion": 1,
+      "id": "c5b3929b-3321-41ca-ac93-eef9bb25667e",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## Conflict Analysis & Case Preparation\n\nAnalyze employee–supplier relationships using scoring logic to detect potential conflicts, generate AI-based explanations for each case, and structure the final data for decision-making and logging.",
+        "height": 656,
+        "width": 752,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        464,
+        -384
+      ],
+      "typeVersion": 1,
+      "id": "f0007dee-ff53-40e5-80e2-3aa277c75200",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## Risk Evaluation & Action Handling\n\nEvaluate conflict risk using IF logic, send Slack alerts for high-risk cases, and store both high and medium-risk cases in Google Sheets for tracking and compliance review.",
+        "height": 688,
+        "width": 736,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1248,
+        -384
+      ],
+      "typeVersion": 1,
+      "id": "abebe39f-f4f4-4965-b347-29048abd42f8",
+      "name": "Sticky Note3"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Fetch Employee Data": {
+      "main": [
+        [
+          {
+            "node": "Combine Employee and Supplier Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Weekly Conflict Check": {
+      "main": [
+        [
+          {
+            "node": "Fetch Employee Data",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Supplier Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Employee and Supplier Inputs": {
+      "main": [
+        [
+          {
+            "node": "Find Potential Conflict Matches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Potential Conflict Matches": {
+      "main": [
+        [
+          {
+            "node": "Create AI Risk Explanation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create AI Risk Explanation": {
+      "main": [
+        [
+          {
+            "node": "Prepare Final Case Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Create AI Risk Explanation",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Final Case Data": {
+      "main": [
+        [
+          {
+            "node": "Is This a High-Risk Conflict?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is This a High-Risk Conflict?": {
+      "main": [
+        [
+          {
+            "node": "Send Compliance Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Medium-Risk Case",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Compliance Alert": {
+      "main": [
+        [
+          {
+            "node": "Save High-Risk Case",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save High-Risk Case": {
+      "main": [
+        []
+      ]
+    },
+    "Fetch Supplier Data": {
+      "main": [
+        [
+          {
+            "node": "Combine Employee and Supplier Inputs",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "b0beb3b6-f94c-421e-ad2f-affa0edcf7a8",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9f24379abd1ca05a3f590fdaa874ca82fbc5e1188798d609d51d2a8f6bacb662"
+  },
+  "id": "4ZBmZpOTdUts5sCo",
+  "tags": []
+}

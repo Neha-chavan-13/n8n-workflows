@@ -1,0 +1,1141 @@
+{
+  "name": "Contract Expiry & Renewal Radar Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "16FKTAMAv-GnGkdmiBo6J_l7BlzDjXRi-SarBZLJSV1A",
+          "mode": "list",
+          "cachedResultName": "Contract Tracker",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/16FKTAMAv-GnGkdmiBo6J_l7BlzDjXRi-SarBZLJSV1A/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/16FKTAMAv-GnGkdmiBo6J_l7BlzDjXRi-SarBZLJSV1A/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -304,
+        32
+      ],
+      "id": "e51c8716-1c4d-4a67-a5ba-0a7a2eec6925",
+      "name": "Fetch Contract Tracker Data",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "x91xlKRJP9xKA9IM",
+          "name": "Google Sheets account 9"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "153c9f89-e539-4afd-9e55-2108e8a10390",
+              "leftValue": "={{ $json.Processed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -112,
+        32
+      ],
+      "id": "7cce2be3-7b46-4664-bc69-083214a3131a",
+      "name": "Check Unprocessed Contracts"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "0ffd2219-c221-4e75-a190-b529de1af5b4",
+              "leftValue": "={{$json.ContractID}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "76259fc4-8524-4d75-b6a0-ecc23571ba54",
+              "leftValue": "={{$json.SupplierName}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "3a60d94d-dd22-48b8-96c1-df2aa15a016a",
+              "leftValue": "={{$json.ExpiryDate}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        176,
+        -32
+      ],
+      "id": "f54a5a57-f748-46dd-b258-e0f8d4daf844",
+      "name": "Validate Required Contract Fields"
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(item => {\n  const expiryDate = new Date(item.json.ExpiryDate);\n  const today = new Date();\n\n  const daysToExpiry = Math.ceil(\n    (expiryDate - today) / (1000 * 60 * 60 * 24)\n  );\n\n  return {\n    json: {\n      ...item.json,\n      DaysToExpiry: daysToExpiry\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        432,
+        -160
+      ],
+      "id": "1ee22fbb-6ed8-4d22-9882-f15c3d5981cf",
+      "name": "Calculate Days to Expiry"
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(item => {\n  const value = Number(item.json.ContractValue || 0);\n  const risk = item.json.RiskLevel;\n  const performance = Number(item.json.PerformanceScore || 0);\n  const days = Number(item.json.DaysToExpiry || 999);\n\n  let score = 0;\n\n  // Expiry urgency\n  if (days <= 30) score += 40;\n  else if (days <= 60) score += 25;\n  else if (days <= 90) score += 10;\n\n  // Contract value\n  if (value >= 100000) score += 30;\n  else if (value >= 50000) score += 20;\n  else score += 10;\n\n  // Risk level\n  if (risk === \"High\") score += 20;\n  else if (risk === \"Medium\") score += 10;\n\n  // Performance impact\n  if (performance < 60) score += 10;\n\n  // Final Priority\n  let priority = \"Low\";\n  if (score >= 70) priority = \"High\";\n  else if (score >= 40) priority = \"Medium\";\n\n  return {\n    json: {\n      ...item.json,\n      PriorityScore: score,\n      PriorityLevel: priority\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        624,
+        -160
+      ],
+      "id": "8e5103b6-b966-4219-8aa2-878f12c33d0d",
+      "name": "Calculate Renewal Priority Score"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "b4290a30-9368-4ffd-815e-6aeaba6a0f1c",
+              "leftValue": "={{$json.PriorityLevel}}",
+              "rightValue": "High",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        896,
+        -32
+      ],
+      "id": "a5ab9436-9a5c-44c6-af36-b62a34532aae",
+      "name": "Check High Priority Renewal"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a procurement expert.\n\nAnalyze the contract details and provide a short, clear renewal recommendation.\n\nSupplier: {{$json.SupplierName}}\nContract Value: {{$json.ContractValue}}\nDays to Expiry: {{$json.DaysToExpiry}}\nRisk Level: {{$json.RiskLevel}}\nPerformance Score: {{$json.PerformanceScore}}\nPriority Level: {{$json.PriorityLevel}}\n\nInstructions:\n- Keep the answer simple and professional\n- Do NOT use bold, symbols, or markdown\n- Keep each section 1–2 lines only\n\nFormat:\n\nRecommendation:\n(renew / renegotiate / review carefully)\n\nReason:\n(short explanation)\n\nRisk:\n(short risk warning if any)\n\nNext Step:\n(what should be done now)",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1152,
+        -192
+      ],
+      "id": "22d08120-e774-4a38-a203-cad3d76c8382",
+      "name": "Generate Renewal Strategy"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "eff89048-1376-46cb-ac52-603bf2b99dee",
+              "name": "SupplierName",
+              "value": "={{ $('Check High Priority Renewal').item.json.SupplierName }}",
+              "type": "string"
+            },
+            {
+              "id": "bacba1b4-9a68-4de6-baae-9b2a321a0699",
+              "name": "ContractValue",
+              "value": "={{ $('Check High Priority Renewal').item.json.ContractValue }}",
+              "type": "number"
+            },
+            {
+              "id": "93da5b64-1263-401d-9894-877522d644b1",
+              "name": "PriorityLevel",
+              "value": "={{ $('Check High Priority Renewal').item.json.PriorityLevel }}",
+              "type": "string"
+            },
+            {
+              "id": "fa930460-afd1-4026-a9c6-5bde956669a5",
+              "name": "RiskLevel",
+              "value": "={{ $('Check High Priority Renewal').item.json.RiskLevel }}",
+              "type": "string"
+            },
+            {
+              "id": "e96e9123-fecc-4b51-918b-632d47b76427",
+              "name": "Recommendation",
+              "value": "={{ $json.output }}",
+              "type": "string"
+            },
+            {
+              "id": "3524aeb6-59c4-4ab8-9681-dc2239c9496c",
+              "name": "DaysToExpiry",
+              "value": "={{ $('Check High Priority Renewal').item.json.DaysToExpiry }}",
+              "type": "number"
+            },
+            {
+              "id": "f34c458e-cfb4-46f6-9b4d-453b0b775444",
+              "name": "PerformanceScore",
+              "value": "={{ $('Check High Priority Renewal').item.json.PerformanceScore }}",
+              "type": "number"
+            },
+            {
+              "id": "4dc660b9-10dc-401c-8827-01c9d9dbf1e4",
+              "name": "ContractID",
+              "value": "={{ $('Check High Priority Renewal').item.json.ContractID }}",
+              "type": "string"
+            },
+            {
+              "id": "2c62123a-f2c8-4ed2-a405-ab799a311972",
+              "name": "ExpiryDate",
+              "value": "={{ $('Check High Priority Renewal').item.json.ExpiryDate }}",
+              "type": "string"
+            },
+            {
+              "id": "d51d0dbb-538b-4bb3-a873-f32fe9a0ea35",
+              "name": "OwnerEmail",
+              "value": "={{ $('Check High Priority Renewal').item.json.OwnerEmail }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1632,
+        -176
+      ],
+      "id": "1df11010-fafc-4dc5-9c39-cf15f41c7b5c",
+      "name": "Prepare Final Alert Data"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0B0QJJ12GH",
+          "mode": "list",
+          "cachedResultName": "contract-tracker"
+        },
+        "text": "=Contract Renewal Alert  \nSupplier: {{ $('Prepare Final Alert Data').item.json.SupplierName }} \nValue:{{ $('Prepare Final Alert Data').item.json.ContractValue }}  \nDays Left:{{ $('Prepare Final Alert Data').item.json.DaysToExpiry }} \nPriority: {{ $('Prepare Final Alert Data').item.json.PriorityLevel }} \nAI  {{ $('Generate Renewal Strategy').item.json.output }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.4,
+      "position": [
+        1824,
+        -176
+      ],
+      "id": "a174ac57-0152-4369-b2e5-baf0f51a807a",
+      "name": "Send Renewal Alert to Slack",
+      "webhookId": "dc28a683-b814-49fc-8888-7cb8b9fcd6f0",
+      "credentials": {
+        "slackApi": {
+          "id": "PtAqTRINXfUn6wSD",
+          "name": "heet-p-slack"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "16FKTAMAv-GnGkdmiBo6J_l7BlzDjXRi-SarBZLJSV1A",
+          "mode": "list",
+          "cachedResultName": "Contract Tracker",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/16FKTAMAv-GnGkdmiBo6J_l7BlzDjXRi-SarBZLJSV1A/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/16FKTAMAv-GnGkdmiBo6J_l7BlzDjXRi-SarBZLJSV1A/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ContractID": "={{ $('Prepare Final Alert Data').item.json.ContractID }}",
+            "PriorityLevel": "={{ $('Prepare Final Alert Data').item.json.PriorityLevel }}",
+            "Recommendation": "={{ $('Prepare Final Alert Data').item.json.Recommendation }}",
+            "Processed": "Yes"
+          },
+          "matchingColumns": [
+            "ContractID"
+          ],
+          "schema": [
+            {
+              "id": "ContractID",
+              "displayName": "ContractID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "SupplierName",
+              "displayName": "SupplierName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "ContractValue",
+              "displayName": "ContractValue",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "ExpiryDate",
+              "displayName": "ExpiryDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "RiskLevel",
+              "displayName": "RiskLevel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "PerformanceScore",
+              "displayName": "PerformanceScore",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "OwnerEmail",
+              "displayName": "OwnerEmail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "PriorityLevel",
+              "displayName": "PriorityLevel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Recommendation",
+              "displayName": "Recommendation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Processed",
+              "displayName": "Processed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2048,
+        -176
+      ],
+      "id": "c15f9243-9112-424b-89ad-6a525a705553",
+      "name": "Update High Priority Contract",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "x91xlKRJP9xKA9IM",
+          "name": "Google Sheets account 9"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fa1ad40d-ed71-4519-a6ee-a0e73cedc831",
+              "name": "ContractID",
+              "value": "={{ $('Calculate Days to Expiry').item.json.ContractID }}",
+              "type": "string"
+            },
+            {
+              "id": "ed770b8c-47fd-4e2c-a239-96f2d2a90cc6",
+              "name": "PriorityLevel",
+              "value": "={{ $('Calculate Days to Expiry').item.json.PriorityLevel }}",
+              "type": "string"
+            },
+            {
+              "id": "27647eb7-d50a-424a-9cfe-7149207e998e",
+              "name": "Recommendation",
+              "value": "Monitor for now. No urgent renewal action required.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1088,
+        160
+      ],
+      "id": "e6e3ffd1-7d5f-4f0e-b289-d84f4573ea91",
+      "name": "Prepare Monitor Recommendation"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "16FKTAMAv-GnGkdmiBo6J_l7BlzDjXRi-SarBZLJSV1A",
+          "mode": "list",
+          "cachedResultName": "Contract Tracker",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/16FKTAMAv-GnGkdmiBo6J_l7BlzDjXRi-SarBZLJSV1A/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/16FKTAMAv-GnGkdmiBo6J_l7BlzDjXRi-SarBZLJSV1A/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ContractID": "={{ $json.ContractID }}",
+            "PriorityLevel": "={{ $json.PriorityLevel }}",
+            "Recommendation": "={{ $json.Recommendation }}",
+            "Processed": "Yes"
+          },
+          "matchingColumns": [
+            "ContractID"
+          ],
+          "schema": [
+            {
+              "id": "ContractID",
+              "displayName": "ContractID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "SupplierName",
+              "displayName": "SupplierName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "ContractValue",
+              "displayName": "ContractValue",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "ExpiryDate",
+              "displayName": "ExpiryDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "RiskLevel",
+              "displayName": "RiskLevel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "PerformanceScore",
+              "displayName": "PerformanceScore",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "OwnerEmail",
+              "displayName": "OwnerEmail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "PriorityLevel",
+              "displayName": "PriorityLevel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Recommendation",
+              "displayName": "Recommendation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Processed",
+              "displayName": "Processed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1296,
+        160
+      ],
+      "id": "57cb73af-9982-4f45-bf91-e594f72cc0e7",
+      "name": "Update Monitored Contract",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "x91xlKRJP9xKA9IM",
+          "name": "Google Sheets account 9"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0B0QJJ12GH",
+          "mode": "list",
+          "cachedResultName": "contract-tracker"
+        },
+        "text": "=Invalid Contract Data Detected  \nContractID: {{$json.ContractID}} \nSupplier: {{$json.SupplierName}}  \nIssue: Required fields are missing or incomplete.  \nMissing fields may include:\n- ContractID \n- SupplierName \n- ExpiryDate \n- ContractValue  \nAction Required: Please update the contract details in the Google Sheet to enable proper processing.",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.4,
+      "position": [
+        384,
+        160
+      ],
+      "id": "63bdf5bf-7eb3-4b65-8959-64301ceb739d",
+      "name": "Send Invalid Data Alert",
+      "webhookId": "c8b540cc-5d1a-4a00-b80d-67e86a7256ad",
+      "credentials": {
+        "slackApi": {
+          "id": "PtAqTRINXfUn6wSD",
+          "name": "heet-p-slack"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "16FKTAMAv-GnGkdmiBo6J_l7BlzDjXRi-SarBZLJSV1A",
+          "mode": "list",
+          "cachedResultName": "Contract Tracker",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/16FKTAMAv-GnGkdmiBo6J_l7BlzDjXRi-SarBZLJSV1A/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/16FKTAMAv-GnGkdmiBo6J_l7BlzDjXRi-SarBZLJSV1A/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Processed": "Yes",
+            "ContractID": "={{ $('Validate Required Contract Fields').item.json.ContractID }}",
+            "Recommendation": "Data validation failed. Required fields are missing or incomplete."
+          },
+          "matchingColumns": [
+            "ContractID"
+          ],
+          "schema": [
+            {
+              "id": "ContractID",
+              "displayName": "ContractID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "SupplierName",
+              "displayName": "SupplierName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "ContractValue",
+              "displayName": "ContractValue",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "ExpiryDate",
+              "displayName": "ExpiryDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "RiskLevel",
+              "displayName": "RiskLevel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "PerformanceScore",
+              "displayName": "PerformanceScore",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "OwnerEmail",
+              "displayName": "OwnerEmail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "PriorityLevel",
+              "displayName": "PriorityLevel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Recommendation",
+              "displayName": "Recommendation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Processed",
+              "displayName": "Processed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        576,
+        160
+      ],
+      "id": "d71b927c-639e-43d0-af4d-c2338aaf0ebd",
+      "name": "Mark Invalid Contract Data",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "x91xlKRJP9xKA9IM",
+          "name": "Google Sheets account 9"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "# Contract Expiry & Renewal Radar Workflow  \n\n## How it works:  \n\nThis workflow automatically tracks contract expiration dates and identifies upcoming renewals that require attention. It first filters unprocessed and valid contract records, then calculates the number of days remaining until expiry. A scoring-based logic evaluates each contract using value, risk level, performance score, and urgency to determine priority. High-priority contracts are further analyzed using AI to generate clear and actionable renewal strategies. Critical cases trigger Slack alerts for immediate stakeholder attention, while medium and low-priority contracts are marked for monitoring. Invalid data is flagged and reported separately. All processed records are updated in Google Sheets, ensuring accurate tracking, better decision-making, and proactive contract management.  \n\n## Setup Steps:  \n\n1. Trigger Workflow  \nRun manually or schedule using a Cron Trigger.  \n\n2. Data Collection  \nFetch contract records from Google Sheets.  \n\n3. Data Filtering  \nProcess only unprocessed and valid contract entries.  \n\n4. Expiry Calculation  \nCalculate days remaining until contract expiry.  \n\n5. Priority Scoring  \nEvaluate contracts based on value, risk, performance, and urgency.  \n\n6. Decision Logic  \nIdentify high-priority renewals using IF node.  \n\n7. AI Insights  \nGenerate renewal recommendations for critical contracts.  \n\n8. Action & Storage  \nSend Slack alerts for high-priority cases and update all records in Google Sheets.  ",
+        "height": 832,
+        "width": 464
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -1072,
+        -400
+      ],
+      "typeVersion": 1,
+      "id": "dc306b8f-bade-4adc-a22a-62a52aeede93",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## Contract Data Preparation\n\nTrigger the workflow on schedule, fetch contract records from Google Sheets, and filter only unprocessed entries to ensure new and relevant contracts are selected for renewal analysis.",
+        "height": 368,
+        "width": 608,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -560,
+        -112
+      ],
+      "typeVersion": 1,
+      "id": "a22ca3e7-01a8-49b5-a158-0300321821cf",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## Contract Validation & Risk Processing\n\nValidate required contract fields, calculate days remaining until expiry, and compute a priority score based on value, risk, and performance. Invalid records trigger Slack alerts and are marked in Google Sheets to maintain data quality and prevent incorrect processing.",
+        "height": 656,
+        "width": 704,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        112,
+        -304
+      ],
+      "typeVersion": 1,
+      "id": "5a90599b-d47d-440a-982f-57e047924da5",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## Renewal Decision & Action Handling\n\nIdentify high-priority contracts, generate AI-based renewal strategies, and send alerts for immediate action. Medium and low-priority contracts receive monitoring recommendations and are updated in Google Sheets for tracking.",
+        "height": 688,
+        "width": 656,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        848,
+        -304
+      ],
+      "typeVersion": 1,
+      "id": "a6bbbf0e-2531-40c7-ac83-8acfe6a3db45",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "## High Priority Alert & Update\n\nPrepare final contract data, send Slack alerts for high-priority renewals with AI insights, and update the contract record in Google Sheets to ensure timely action and tracking.",
+        "height": 448,
+        "width": 720,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1552,
+        -304
+      ],
+      "typeVersion": 1,
+      "id": "50c44cf2-c450-435f-b467-32fba7203df2",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -512,
+        32
+      ],
+      "id": "2967c989-e6ec-4db7-a951-72372ac6b8d5",
+      "name": "Run Weekly Contract Renewal Check"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        1152,
+        -32
+      ],
+      "id": "a1a6f966-370a-4298-93f5-4871d8e9e0d2",
+      "name": "Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "yW0n4l0FjwBVJcJ8",
+          "name": "PT - Gaurav Patil Groq account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Fetch Contract Tracker Data": {
+      "main": [
+        [
+          {
+            "node": "Check Unprocessed Contracts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Unprocessed Contracts": {
+      "main": [
+        [
+          {
+            "node": "Validate Required Contract Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Required Contract Fields": {
+      "main": [
+        [
+          {
+            "node": "Calculate Days to Expiry",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Invalid Data Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Days to Expiry": {
+      "main": [
+        [
+          {
+            "node": "Calculate Renewal Priority Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Renewal Priority Score": {
+      "main": [
+        [
+          {
+            "node": "Check High Priority Renewal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check High Priority Renewal": {
+      "main": [
+        [
+          {
+            "node": "Generate Renewal Strategy",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Monitor Recommendation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Renewal Strategy": {
+      "main": [
+        [
+          {
+            "node": "Prepare Final Alert Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Final Alert Data": {
+      "main": [
+        [
+          {
+            "node": "Send Renewal Alert to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Renewal Alert to Slack": {
+      "main": [
+        [
+          {
+            "node": "Update High Priority Contract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Monitor Recommendation": {
+      "main": [
+        [
+          {
+            "node": "Update Monitored Contract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Invalid Data Alert": {
+      "main": [
+        [
+          {
+            "node": "Mark Invalid Contract Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Weekly Contract Renewal Check": {
+      "main": [
+        [
+          {
+            "node": "Fetch Contract Tracker Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Generate Renewal Strategy",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "f18d39e7-d0f8-4b14-b356-f0c523710ca2",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9f24379abd1ca05a3f590fdaa874ca82fbc5e1188798d609d51d2a8f6bacb662"
+  },
+  "id": "0nSibQUAUPxbtUlD",
+  "tags": []
+}

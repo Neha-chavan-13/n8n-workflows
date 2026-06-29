@@ -1,0 +1,549 @@
+{
+  "name": "Contract Auto-Renewal Intelligence Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f95b0dee-db6f-4844-88e5-19027b6ebc1f",
+              "name": "contractId",
+              "value": "={{ $json.ContractID }}",
+              "type": "string"
+            },
+            {
+              "id": "0add8bdd-eab4-4bfb-bbec-390f4fd79148",
+              "name": "SupplierName",
+              "value": "={{ $json.SupplierName }}",
+              "type": "string"
+            },
+            {
+              "id": "7b7fb75c-ca94-4284-b94a-c17dfe141c52",
+              "name": "ContractEndDate",
+              "value": "={{ $json.ContractEndDate }}",
+              "type": "string"
+            },
+            {
+              "id": "0e31e8e0-8f54-4e57-8841-87f2ee852424",
+              "name": "AutoRenewalClause",
+              "value": "={{ $json.AutoRenewalClause }}",
+              "type": "string"
+            },
+            {
+              "id": "f7db11da-c05a-4856-875d-25f5ec25e994",
+              "name": "NoticePeriodDays",
+              "value": "={{ $json.NoticePeriodDays }}",
+              "type": "number"
+            },
+            {
+              "id": "7902f555-6c6a-4551-99f8-703b6d3d71fe",
+              "name": "UsageLevel",
+              "value": "={{ $json.UsageLevel }}",
+              "type": "string"
+            },
+            {
+              "id": "b09a2941-d237-4c0b-878c-35affe3dfea6",
+              "name": "SupplierRating",
+              "value": "={{ $json.SupplierRating }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-48, -128],
+      "id": "8d8705a3-d9dc-4c3b-a0ef-51b5f0d0ee76",
+      "name": "Prepare Contract Data"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [-448, -128],
+      "id": "82044544-23a3-42c5-a525-fddbfb3c6376",
+      "name": "Start Contract Review"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1sLEqNzkxvO0OlCsTQI6vyf5xvpFCVFichnaLO5fwjsU",
+          "mode": "list",
+          "cachedResultName": "Contract Auto-Renewal Intelligence ",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1sLEqNzkxvO0OlCsTQI6vyf5xvpFCVFichnaLO5fwjsU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": " Contract Data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1sLEqNzkxvO0OlCsTQI6vyf5xvpFCVFichnaLO5fwjsU/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [-256, -128],
+      "id": "8ecad85b-0d08-485b-a832-4064b6124178",
+      "name": "Fetch Contracts",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "x91xlKRJP9xKA9IM",
+          "name": "Google Sheets account 9"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(item => {\n  const data = item.json;\n\n  const today = new Date();\n  const endDate = new Date(data.ContractEndDate);\n\n  const daysToEnd = Math.ceil(\n    (endDate - today) / (1000 * 60 * 60 * 24)\n  );\n\n  const noticePeriod = Number(data.NoticePeriodDays);\n\n  const hasAutoRenewal =\n    String(data.AutoRenewalClause).toLowerCase() === \"yes\";\n\n  const supplierRating = Number(data.SupplierRating);\n  const usageLevel = data.UsageLevel;\n\n  let riskLevel = \"Low\";\n\n  if (\n    hasAutoRenewal &&\n    daysToEnd <= noticePeriod &&\n    supplierRating < 3 &&\n    usageLevel === \"Low\"\n  ) {\n    riskLevel = \"High\";\n  } else if (\n    hasAutoRenewal &&\n    daysToEnd <= noticePeriod\n  ) {\n    riskLevel = \"Medium\";\n  }\n\n  return {\n    json: {\n      ...data,\n      daysToEnd,\n      riskLevel\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [208, -128],
+      "id": "f8f22145-3301-42af-9e97-add9012c475c",
+      "name": "Calculate Renewal Risk"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "25bab264-092f-4c6f-9183-1d3565ba8f90",
+              "leftValue": "={{$json.riskLevel}}",
+              "rightValue": "High",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            },
+            {
+              "id": "57a1d621-ff19-4995-a736-1b38723a1a53",
+              "leftValue": "={{$json.riskLevel}}",
+              "rightValue": "Medium",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [416, -128],
+      "id": "7f9244bb-4301-4fb6-98e0-a4d0f061c3af",
+      "name": "Requires Procurement Review?"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a procurement contract analyst.\n\nAnalyze this contract renewal risk and give a short recommendation.\n\nContract Details:\nContract ID: {{$json.contractId}}\nSupplier Name: {{$json.SupplierName}}\nContract End Date: {{$json.ContractEndDate}}\nAuto Renewal Clause: {{$json.AutoRenewalClause}}\nNotice Period Days: {{$json.NoticePeriodDays}}\nUsage Level: {{$json.UsageLevel}}\nSupplier Rating: {{$json.SupplierRating}}\nDays To End: {{$json.daysToEnd}}\nRisk Level: {{$json.riskLevel}}\n\nGive output in this format:\n\nDecision:\nReason:\nRisk:\nRecommended Action:",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [672, -160],
+      "id": "d711ff69-50a7-4ed3-9208-613d4399bdd0",
+      "name": "Generate Renewal Recommendation",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0BA5Q81L2K",
+          "mode": "list",
+          "cachedResultName": "auto-renewal"
+        },
+        "text": "=Contract Renewal Alert \nContract ID: {{$json.contractId}} \nSupplier: {{$json.SupplierName}} \nContract End Date: {{$json.ContractEndDate}} Risk Level: {{$json.riskLevel}} \nDays To End: {{$json.daysToEnd}}  \nAI Recommendation: {{$json.output}}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.4,
+      "position": [1216, -160],
+      "id": "8a4025b9-be1a-4b31-a74c-98503372f2a9",
+      "name": "Notify Procurement Team",
+      "webhookId": "44008af5-f354-4474-ad67-c59b808c6b9e",
+      "credentials": {
+        "slackApi": {
+          "id": "PtAqTRINXfUn6wSD",
+          "name": "heet-p-slack"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1sLEqNzkxvO0OlCsTQI6vyf5xvpFCVFichnaLO5fwjsU",
+          "mode": "list",
+          "cachedResultName": "Contract Auto-Renewal Intelligence ",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1sLEqNzkxvO0OlCsTQI6vyf5xvpFCVFichnaLO5fwjsU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 393277012,
+          "mode": "list",
+          "cachedResultName": "AlertLog",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1sLEqNzkxvO0OlCsTQI6vyf5xvpFCVFichnaLO5fwjsU/edit#gid=393277012"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ContractID": "={{ $('Prepare Alert Data').item.json.contractId }}",
+            "SupplierName": "={{ $('Prepare Alert Data').item.json.SupplierName }}",
+            "RiskLevel": "={{ $('Prepare Alert Data').item.json.riskLevel }}",
+            "DaysToEnd": "={{ $('Prepare Alert Data').item.json.daysToEnd }}",
+            "AlertDate": "={{ $now.toFormat(\"yyyy-MM-dd HH:mm:ss\") }}",
+            "Action": "Slack Alert Sent"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "ContractID",
+              "displayName": "ContractID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "SupplierName",
+              "displayName": "SupplierName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "RiskLevel",
+              "displayName": "RiskLevel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "DaysToEnd",
+              "displayName": "DaysToEnd",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "AlertDate",
+              "displayName": "AlertDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Action",
+              "displayName": "Action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [1584, -160],
+      "id": "24aa0140-1d59-4d2b-9ba4-14f0e703d47e",
+      "name": "Log Review Activity",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "x91xlKRJP9xKA9IM",
+          "name": "Google Sheets account 9"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "31c80750-c40f-4b14-b4b0-2c05188fb575",
+              "name": "contractId",
+              "value": "={{ $('Calculate Renewal Risk').item.json.contractId }}",
+              "type": "string"
+            },
+            {
+              "id": "e3f2b226-c19b-4317-a82d-2b55206b0e7d",
+              "name": "SupplierName",
+              "value": "={{ $('Calculate Renewal Risk').item.json.SupplierName }}",
+              "type": "string"
+            },
+            {
+              "id": "b5b3934e-a099-4591-a2c8-9e9ac1af2d24",
+              "name": "ContractEndDate",
+              "value": "={{ $('Calculate Renewal Risk').item.json.ContractEndDate }}",
+              "type": "string"
+            },
+            {
+              "id": "d94e3a78-abdf-4ca6-9d7a-39cd77ab45ea",
+              "name": "riskLevel",
+              "value": "={{ $('Calculate Renewal Risk').item.json.riskLevel }}",
+              "type": "string"
+            },
+            {
+              "id": "d44b5629-faa8-4ffe-8c88-c2c45e609b3f",
+              "name": "daysToEnd",
+              "value": "={{ $('Calculate Renewal Risk').item.json.daysToEnd }}",
+              "type": "number"
+            },
+            {
+              "id": "d672a666-11cf-4d65-83f8-ad4fffb55b07",
+              "name": "output",
+              "value": "={{ $json.output }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1040, -160],
+      "id": "4abd9171-86e2-4d47-bbf2-0123b4282a51",
+      "name": "Prepare Alert Data"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-safeguard-20b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [672, 48],
+      "id": "9d1c6dbc-4444-4a8f-9b8a-c6dbf72c811a",
+      "name": "Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "yW0n4l0FjwBVJcJ8",
+          "name": "PT - Gaurav Patil Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "# Contract Auto-Renewal Intelligence Workflow\n\n## How it works:\n\nThis workflow automatically monitors supplier contracts and identifies renewal risks before auto-renewal occurs. It retrieves contract data from Google Sheets, calculates remaining contract duration, and evaluates risk based on auto-renewal clauses, notice periods, supplier ratings, and usage levels.\nMedium and High-risk contracts are analyzed by AI to generate renewal recommendations. The procurement team receives Slack alerts, and all actions are logged in Google Sheets for tracking and audit purposes.\n\n## Setup Steps:\n\n1. Fetch contract data from Google Sheets.\n2. Standardize contract information.\n3. Calculate renewal risk.\n4. Filter Medium and High-risk contracts.\n5. Generate AI recommendations.\n6. Send Slack notifications.\n7. Log actions in Google Sheets.\n",
+        "height": 752,
+        "width": 320
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [-880, -432],
+      "typeVersion": 1,
+      "id": "fa003f65-19a0-48cf-b3a0-ad2ab93bab7d",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## Contract Data Preparation\n\nTrigger the workflow, retrieve contract records from Google Sheets, and standardize key contract details to ensure consistent and accurate data for renewal risk assessment.\n",
+        "height": 400,
+        "width": 608,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [-512, -336],
+      "typeVersion": 1,
+      "id": "c5ac559e-665f-45c8-8319-b13b0a84eb63",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## Renewal Risk Assessment\n\nCalculate contract renewal risk using auto-renewal clauses, notice periods, supplier ratings, and usage levels. Filter contracts requiring procurement review and generate AI-powered renewal recommendations.\n",
+        "height": 512,
+        "width": 784,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [144, -336],
+      "typeVersion": 1,
+      "id": "3cc31663-1eb2-4228-8b1b-d8686c74e4b3",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## Alerting & Activity Logging\n\nPrepare alert details, notify the procurement team through Slack, and record all renewal risk alerts in Google Sheets for tracking and audit purposes.\n",
+        "height": 512,
+        "width": 788,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [976, -336],
+      "typeVersion": 1,
+      "id": "e4777016-7203-4df1-9013-8becc89086be",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1408, -160],
+      "id": "d438ca93-5776-4713-b4ba-d4d21f7ed189",
+      "name": "Wait for Alert Delivery",
+      "webhookId": "6b6c7e3e-ea05-401f-ba6f-69e9e153ab20"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Prepare Contract Data": {
+      "main": [
+        [
+          {
+            "node": "Calculate Renewal Risk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Contract Review": {
+      "main": [
+        [
+          {
+            "node": "Fetch Contracts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Contracts": {
+      "main": [
+        [
+          {
+            "node": "Prepare Contract Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Renewal Risk": {
+      "main": [
+        [
+          {
+            "node": "Requires Procurement Review?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Requires Procurement Review?": {
+      "main": [
+        [
+          {
+            "node": "Generate Renewal Recommendation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Renewal Recommendation": {
+      "main": [
+        [
+          {
+            "node": "Prepare Alert Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Procurement Team": {
+      "main": [
+        [
+          {
+            "node": "Wait for Alert Delivery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Alert Data": {
+      "main": [
+        [
+          {
+            "node": "Notify Procurement Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Generate Renewal Recommendation",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for Alert Delivery": {
+      "main": [
+        [
+          {
+            "node": "Log Review Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "ee8618b6-495f-447f-9fac-ded98e3560db",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9f24379abd1ca05a3f590fdaa874ca82fbc5e1188798d609d51d2a8f6bacb662"
+  },
+  "id": "no6nHFu88RdGkwAl",
+  "tags": []
+}
